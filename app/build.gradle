@@ -20,8 +20,12 @@ android {
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
     }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
 }
 
 dependencies {
-    // Sıfır bağımlılık! (Zero dependencies) - Boyut çok küçük olacak.
+    // Sıfır bağımlılık! Uygulama boyutu çok küçük olacak.
 }
