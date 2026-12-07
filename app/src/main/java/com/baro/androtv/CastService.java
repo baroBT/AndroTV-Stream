@@ -1,6 +1,5 @@
 package com.baro.androtv;
 
-
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -82,6 +81,7 @@ public class CastService extends Service {
                 DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
                 imageReader.getSurface(), null, null);
 
+        // DÜZELTİLDİ: Sondaki fazladan null silindi
         imageReader.setOnImageAvailableListener(reader -> {
             Image image = reader.acquireLatestImage();
             if (image == null) return;
@@ -101,16 +101,21 @@ public class CastService extends Service {
                     int rowStride = planes[0].getRowStride();
                     int rowPadding = rowStride - pixelStride * width;
 
+                    // DÜZELTİLDİ: Bitmap boyutunu tam ayarlıyoruz (Görüntü kaymasını önler)
                     Bitmap bitmap = Bitmap.createBitmap(width + rowPadding / pixelStride, height, Bitmap.Config.ARGB_8888);
                     bitmap.copyPixelsFromBuffer(buffer);
 
+                    // Sadece gerekli kısmı kesip JPEG yapıyoruz
+                    Bitmap croppedBitmap = Bitmap.createBitmap(bitmap, 0, 0, width, height);
+
                     ByteArrayOutputStream baos = new ByteArrayOutputStream();
-                    bitmap.compress(Bitmap.CompressFormat.JPEG, quality, baos);
+                    croppedBitmap.compress(Bitmap.CompressFormat.JPEG, quality, baos);
                     byte[] jpegBytes = baos.toByteArray();
 
                     if (server != null) server.setLatestFrame(jpegBytes);
                     
                     bitmap.recycle();
+                    croppedBitmap.recycle();
                     baos.close();
                 } catch (Exception e) {
                     e.printStackTrace();
@@ -118,7 +123,7 @@ public class CastService extends Service {
                     image.close();
                 }
             });
-        }, null, null);
+        }, null); // BURASI DÜZELTİLDİ
     }
 
     private void createNotificationChannel() {
