@@ -1,0 +1,181 @@
+package com.baro.androtv;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.Service;
+import android.content.Intent;
+import android.content.pm.ServiceInfo;
+import android.graphics.Bitmap;
+import android.graphics.PixelFormat;
+import android.hardware.display.DisplayManager;
+import android.hardware.display.VirtualDisplay;
+import android.media.Image;
+import android.media.ImageReader;
+import android.media.projection.MediaProjection;
+import android.media.projection.MediaProjectionManager;
+import android.os.Build;
+import android.os.IBinder;
+import android.util.DisplayMetrics;
+import android.view.WindowManager;
+import java.io.ByteArrayOutputStream;
+import java.nio.ByteBuffer;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+public class CastService extends Service {
+    private MediaProjection mediaProjection;
+    private VirtualDisplay virtualDisplay;
+    private ImageReader imageReader;
+    private MjpegServer server;
+    private ExecutorService encoderExecutor = Executors.newSingleThreadExecutor();
+    
+    private int fps = 15;
+    private int quality = 50;
+    private int width, height, density;
+    private long lastFrameTime = 0;
+    private boolean isRunning = false;
+
+    @Override
+    public int onStartCommand(Intent intent, int flags, int startId) {
+        if (intent == null) return START_NOT_STICKY;
+
+        int resultCode = intent.getIntExtra("resultCode", -1);
+        Intent data = intent.getParcelableExtra("data");
+        fps = intent.getIntExtra("fps", 15);
+        quality = intent.getIntExtra("quality", 50);
+        int resIndex = intent.getIntExtra("resIndex", 2);
+
+        // 1. Bildirim Kanalı ve Ön Plan Servisi (Android zorunluluğu)
+        createNotificationChannel();
+        Notification notification = buildNotification();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            startForeground(1, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
+        } else {
+            startForeground(1, notification);
+        }
+
+        // 2. Ekran Boyutlarını Al ve Ayarlara Göre Uyarla
+        WindowManager wm = (WindowManager) getSystemService(WINDOW_SERVICE);
+        DisplayMetrics metrics = new DisplayMetrics();
+        wm.getDefaultDisplay().getRealMetrics(metrics);
+        density = metrics.densityDpi;
+        width = metrics.widthPixels;
+        height = metrics.heightPixels;
+
+        if (resIndex == 1) { // 1080p
+            width = 1920; height = 1080;
+        } else if (resIndex == 2) { // 720p
+            width = 1280; height = 720;
+        } else if (resIndex == 3) { // 480p
+            width = 854; height = 480;
+        }
+
+        // 3. Sunucuyu Başlat
+        server = new MjpegServer(8080);
+        server.start();
+
+        // 4. MediaProjection ve Sanal Ekranı Başlat
+        MediaProjectionManager manager = (MediaProjectionManager) getSystemService(MEDIA_PROJECTION_SERVICE);
+        mediaProjection = manager.getMediaProjection(resultCode, data);
+        isRunning = true;
+
+        setupVirtualDisplay();
+        return START_STICKY;
+    }
+
+    private void setupVirtualDisplay() {
+        // Görüntü yakalayıcı (ImageReader)
+        imageReader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2);
+        
+        virtualDisplay = mediaProjection.createVirtualDisplay("AndroTV",
+                width, height, density,
+                DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+                imageReader.getSurface(), null, null);
+
+        imageReader.setOnImageAvailableListener(reader -> {
+            Image image = reader.acquireLatestImage();
+            if (image == null) return;
+
+            long currentTime = System.currentTimeMillis();
+            // FPS sınırlaması (Telefonu yormamak için)
+            if (currentTime - lastFrameTime < (1000 / fps)) {
+                image.close();
+                return;
+            }
+            lastFrameTime = currentTime;
+
+            // Görüntüyü arka planda işle (Ana thread'i kilitlememek için)
+            encoderExecutor.execute(() -> {
+                try {
+                    Image.Plane[] planes = image.getPlanes();
+                    ByteBuffer buffer = planes[0].getBuffer();
+                    int pixelStride = planes[0].getPixelStride();
+                    int rowStride = planes[0].getRowStride();
+                    int rowPadding = rowStride - pixelStride * width;
+
+                    // Bitmap oluştur
+                    Bitmap bitmap = Bitmap.createBitmap(width + rowPadding / pixelStride, height, Bitmap.Config.ARGB_8888);
+                    bitmap.copyPixelsFromBuffer(buffer);
+
+                    // JPEG'e Sıkıştır
+                    ByteArrayOutputStream baos = new ByteArrayOutputStream();
+                    bitmap.compress(Bitmap.CompressFormat.JPEG, quality, baos);
+                    byte[] jpegBytes = baos.toByteArray();
+
+                    // Sunucuya gönder
+                    if (server != null) {
+                        server.setLatestFrame(jpegBytes);
+                    }
+                    
+                    bitmap.recycle();
+                    baos.close();
+                } catch (Exception e) {
+                    e.printStackTrace();
+                } finally {
+                    image.close(); // Bellek sızıntısını önle
+                }
+            });
+        }, null, null);
+    }
+
+    private void createNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            NotificationChannel channel = new NotificationChannel("cast", "Yayın Servisi", NotificationManager.IMPORTANCE_LOW);
+            channel.setDescription("Ekran yansıtma aktif");
+            NotificationManager manager = getSystemService(NotificationManager.class);
+            if (manager != null) manager.createNotificationChannel(channel);
+        }
+    }
+
+    private Notification buildNotification() {
+        Notification.Builder builder;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            builder = new Notification.Builder(this, "cast");
+        } else {
+            builder = new Notification.Builder(this);
+        }
+        return builder
+                .setContentTitle("AndroTV Stream")
+                .setContentText("Ekranınız yayınlanıyor...")
+                .setSmallIcon(android.R.drawable.ic_menu_camera)
+                .setOngoing(true)
+                .build();
+    }
+
+    @Override
+    public void onDestroy() {
+        isRunning = false;
+        if (virtualDisplay != null) virtualDisplay.release();
+        if (imageReader != null) imageReader.close();
+        if (mediaProjection != null) mediaProjection.stop();
+        if (server != null) server.stop();
+        if (encoderExecutor != null) encoderExecutor.shutdown();
+        super.onDestroy();
+    }
+
+    @Override
+    public IBinder onBind(Intent intent) {
+        return null;
+    }
+}
