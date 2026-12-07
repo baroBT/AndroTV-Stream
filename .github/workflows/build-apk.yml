@@ -12,23 +12,14 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
           
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-          
-      - name: Grant execute permission for gradlew (if exists)
-        run: chmod +x gradlew || echo "gradlew yok, gerek yok"
-        
-      - name: Build Debug APK (Gradle Wrapper veya Global Gradle)
+      - name: Build Debug APK
         run: |
-          if [ -f gradlew ]; then
-            ./gradlew assembleDebug
-          else
-            # Eğer gradlew yoksa, sisteme gradle kurup derle
-            sudo apt-get update
-            sudo apt-get install -y gradle
+          # Gradle Wrapper yoksa oluştur
+          if [ ! -f gradlew ]; then
             gradle wrapper --gradle-version 8.2
-            ./gradlew assembleDebug
           fi
+          chmod +x gradlew
+          ./gradlew assembleDebug
           
       - name: Upload APK
         uses: actions/upload-artifact@v4
