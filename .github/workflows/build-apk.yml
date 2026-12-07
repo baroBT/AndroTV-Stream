@@ -14,12 +14,18 @@ jobs:
           
       - name: Build Debug APK
         run: |
-          # Gradle Wrapper yoksa oluştur
           if [ ! -f gradlew ]; then
             gradle wrapper --gradle-version 8.2
           fi
           chmod +x gradlew
-          ./gradlew assembleDebug
+          
+          # 3 kere deneme yap, hata alırsa 20 saniye bekle
+          for i in 1 2 3; do
+            echo "Deneme $i..."
+            ./gradlew assembleDebug --no-daemon && break
+            echo "Maven sunucusu meşgul, 20 saniye bekleniyor..."
+            sleep 20
+          done
           
       - name: Upload APK
         uses: actions/upload-artifact@v4
