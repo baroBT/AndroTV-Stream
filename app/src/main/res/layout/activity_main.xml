@@ -13,19 +13,46 @@
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="AndroTV Stream"
+            android:text="Baro-BT Studios Pro"
             android:textColor="#03DAC6"
             android:textSize="28sp"
             android:textStyle="bold" />
+
+        <!-- Yayın Modu Seçimi -->
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:text="Yayın Modu:"
+            android:textColor="#FFFFFF" />
+
+        <RadioGroup
+            android:id="@+id/radioGroupMode"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+            <RadioButton
+                android:id="@+id/radioLocal"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Yerel (MJPEG)"
+                android:textColor="#FFFFFF"
+                android:checked="true" />
+            <RadioButton
+                android:id="@+id/radioGlobal"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="İnternet (WebRTC)"
+                android:textColor="#FFFFFF" />
+        </RadioGroup>
 
         <TextView
             android:id="@+id/tvIpAddress"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
-            android:text="IP Adresi Alınıyor..."
-            android:textColor="#FFFFFF"
-            android:textSize="18sp" />
+            android:text="IP: Yükleniyor..."
+            android:textColor="#FFFFFF" />
 
         <TextView
             android:id="@+id/tvStatus"
@@ -33,39 +60,71 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
             android:text="Durum: Bekleniyor"
-            android:textColor="#FF5252"
-            android:textSize="16sp" />
+            android:textColor="#FF5252" />
 
         <Button
             android:id="@+id/btnStart"
             android:layout_width="match_parent"
             android:layout_height="60dp"
             android:layout_marginTop="24dp"
-            android:text="Yayını Başlat"
+            android:text="YAYINI BAŞLAT"
             android:textSize="18sp"
             android:backgroundTint="#BB86FC"
             android:textColor="#121212" />
 
+        <!-- SES AYARLARI -->
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="32dp"
-            android:text="Gelişmiş Ayarlar"
-            android:textColor="#FFFFFF"
+            android:layout_marginTop="24dp"
+            android:text="Ses Ayarları"
+            android:textColor="#03DAC6"
+            android:textSize="20sp" />
+
+        <Switch
+            android:id="@+id/switchAudio"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Sistem Sesini Yayınla"
+            android:textColor="#FFFFFF" />
+
+        <TextView
+            android:id="@+id/tvAudioQualityLabel"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="Ses Kalitesi: Orta (128kbps)"
+            android:textColor="#FFFFFF" />
+
+        <SeekBar
+            android:id="@+id/seekBarAudioQuality"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:max="2"
+            android:progress="1"
+            android:progressTint="#BB86FC" />
+
+        <!-- GÖRÜNTÜ AYARLARI -->
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="24dp"
+            android:text="Görüntü Ayarları"
+            android:textColor="#03DAC6"
             android:textSize="20sp" />
 
         <Spinner
             android:id="@+id/spinnerResolution"
             android:layout_width="match_parent"
             android:layout_height="48dp"
-            android:layout_marginTop="16dp"
+            android:layout_marginTop="8dp"
             android:backgroundTint="#03DAC6" />
 
         <TextView
             android:id="@+id/tvFpsLabel"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
+            android:layout_marginTop="8dp"
             android:text="Kare Hızı: 15 FPS"
             android:textColor="#FFFFFF" />
 
@@ -73,7 +132,7 @@
             android:id="@+id/seekBarFps"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:max="30"
+            android:max="60"
             android:progress="15"
             android:progressTint="#03DAC6" />
 
@@ -81,7 +140,7 @@
             android:id="@+id/tvQualityLabel"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
+            android:layout_marginTop="8dp"
             android:text="Görüntü Kalitesi: %50"
             android:textColor="#FFFFFF" />
 
@@ -92,5 +151,23 @@
             android:max="100"
             android:progress="50"
             android:progressTint="#BB86FC" />
+            
+        <!-- GÜVENLİK AYARLARI -->
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="24dp"
+            android:text="Güvenlik"
+            android:textColor="#03DAC6"
+            android:textSize="20sp" />
+
+        <EditText
+            android:id="@+id/editPin"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="PIN Kodu (Boş = Şifresiz)"
+            android:textColor="#FFFFFF"
+            android:textColorHint="#888888"
+            android:inputType="number" />
     </LinearLayout>
 </ScrollView>
