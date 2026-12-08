@@ -16,8 +16,7 @@ android {
 
     buildTypes {
         release {
-            minifyEnabled true
-            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            minifyEnabled false
         }
     }
     compileOptions {
@@ -27,5 +26,5 @@ android {
 }
 
 dependencies {
-    // Sıfır bağımlılık! Uygulama boyutu çok küçük olacak.
+    implementation 'androidx.appcompat:appcompat:1.6.1'
 }
