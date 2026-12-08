@@ -12,20 +12,11 @@ public class MjpegServer {
     private ServerSocket serverSocket;
     private volatile boolean running = false;
     private volatile byte[] latestFrame = null;
-    // Thread-safe liste
     private final List<Socket> activeClients = new CopyOnWriteArrayList<>();
 
-    public MjpegServer(int port) {
-        this.port = port;
-    }
-
-    public void setLatestFrame(byte[] frame) {
-        this.latestFrame = frame;
-    }
-
-    public void setFps(int fps) {
-        this.fps = fps;
-    }
+    public MjpegServer(int port) { this.port = port; }
+    public void setLatestFrame(byte[] frame) { this.latestFrame = frame; }
+    public void setFps(int fps) { this.fps = fps; }
 
     public void start() {
         running = true;
@@ -34,74 +25,66 @@ public class MjpegServer {
                 serverSocket = new ServerSocket();
                 serverSocket.setReuseAddress(true);
                 serverSocket.bind(new java.net.InetSocketAddress(port));
-                
                 while (running) {
                     try {
                         Socket socket = serverSocket.accept();
                         activeClients.add(socket);
                         new Thread(() -> handleClient(socket)).start();
-                    } catch (Exception e) {
-                        if (running) e.printStackTrace();
-                    }
+                    } catch (Exception e) { if (running) e.printStackTrace(); }
                 }
-            } catch (Exception e) {
-                e.printStackTrace();
-            }
+            } catch (Exception e) { e.printStackTrace(); }
         }).start();
     }
 
     private void handleClient(Socket socket) {
         try {
-            socket.setTcpNoDelay(true);
-            socket.setSoTimeout(5000);
-            socket.setKeepAlive(true);
-            
+            java.io.InputStream in = socket.getInputStream();
+            byte[] buffer = new byte[2048];
+            int read = in.read(buffer);
+            String request = new String(buffer, 0, read);
             OutputStream out = socket.getOutputStream();
 
-            String header = "HTTP/1.1 200 OK\r\n" +
-                    "Content-Type: multipart/x-mixed-replace; boundary=frame\r\n" +
-                    "Cache-Control: no-cache, no-store, must-revalidate\r\n" +
-                    "Pragma: no-cache\r\n" +
-                    "Expires: 0\r\n" +
-                    "Connection: close\r\n\r\n";
-            out.write(header.getBytes());
-
-            while (running && !socket.isClosed()) {
-                byte[] frame = latestFrame;
-                if (frame != null) {
-                    String frameHeader = "--frame\r\n" +
-                            "Content-Type: image/jpeg\r\n" +
-                            "Content-Length: " + frame.length + "\r\n\r\n";
-                    out.write(frameHeader.getBytes());
-                    out.write(frame);
-                    out.write("\r\n".getBytes());
-                    out.flush();
+            if (request.contains("GET /stream")) {
+                out.write("HTTP/1.1 200 OK\r\nContent-Type: multipart/x-mixed-replace; boundary=frame\r\n\r\n".getBytes());
+                while (running && !socket.isClosed()) {
+                    byte[] frame = latestFrame;
+                    if (frame != null) {
+                        out.write(("--frame\r\nContent-Type: image/jpeg\r\nContent-Length: " + frame.length + "\r\n\r\n").getBytes());
+                        out.write(frame);
+                        out.write("\r\n".getBytes());
+                        out.flush();
+                    }
+                    Thread.sleep(1000 / Math.max(fps, 1));
                 }
-                int sleepTime = 1000 / Math.max(fps, 1);
-                Thread.sleep(sleepTime); 
+            } else {
+                // Tarayıcı için sesli ve görüntülü HTML sayfası
+                String html = "<!DOCTYPE html><html><head><meta charset='utf-8'><title>Baro-BT Studios Pro</title>" +
+                        "<style>body{background:#121212;color:#FFF;text-align:center;font-family:sans-serif;margin:0;padding:20px;} " +
+                        "img{width:100%;max-width:800px;border-radius:8px;border:2px solid #03DAC6;} " +
+                        "audio{width:100%;max-width:800px;margin-top:15px;}</style></head>" +
+                        "<body><h1 style='color:#03DAC6;'>Baro-BT Studios</h1>" +
+                        "<img src='/stream' />" +
+                        "<audio autoplay controls src='http://" + socket.getLocalAddress().getHostAddress() + ":8081/audio'></audio>" +
+                        "<p style='color:#888;font-size:12px;margin-top:20px;'>Canlı Yayın Aktif</p>" +
+                        "</body></html>";
+                out.write(("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nConnection: close\r\n\r\n").getBytes());
+                out.write(html.getBytes());
+                out.flush();
+                socket.close();
             }
         } catch (Exception e) {
-            // out.write patlarsa buraya düşer ve socket kapanır
+            // Bağlantı koptu
         } finally {
-            try { 
-                socket.close(); 
-                activeClients.remove(socket);
-            } catch (Exception ignored) {}
+            try { socket.close(); activeClients.remove(socket); } catch (Exception ignored) {}
         }
     }
 
     public void stop() {
         running = false;
         try {
-            if (serverSocket != null && !serverSocket.isClosed()) {
-                serverSocket.close();
-            }
-            for (Socket client : activeClients) {
-                try { client.close(); } catch (Exception ignored) {}
-            }
+            if (serverSocket != null) serverSocket.close();
+            for (Socket c : activeClients) { try { c.close(); } catch (Exception ignored) {} }
             activeClients.clear();
-        } catch (Exception e) {
-            e.printStackTrace();
-        }
+        } catch (Exception e) { e.printStackTrace(); }
     }
 }
