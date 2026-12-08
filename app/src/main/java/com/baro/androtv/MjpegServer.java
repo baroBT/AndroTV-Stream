@@ -57,7 +57,6 @@ public class MjpegServer {
                     Thread.sleep(1000 / Math.max(fps, 1));
                 }
             } else {
-                // Tarayıcı için sesli ve görüntülü HTML sayfası
                 String html = "<!DOCTYPE html><html><head><meta charset='utf-8'><title>Baro-BT Studios Pro</title>" +
                         "<style>body{background:#121212;color:#FFF;text-align:center;font-family:sans-serif;margin:0;padding:20px;} " +
                         "img{width:100%;max-width:800px;border-radius:8px;border:2px solid #03DAC6;} " +
