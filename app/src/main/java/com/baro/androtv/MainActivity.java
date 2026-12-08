@@ -10,6 +10,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.view.View;
 import android.widget.*;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
@@ -24,9 +25,10 @@ public class MainActivity extends AppCompatActivity {
     private MediaProjectionManager projectionManager;
     private ActivityResultLauncher<Intent> projectionLauncher;
     private Button btnStart;
-    private TextView tvStatus;
+    private TextView tvStatus, tvIpAddress;
     private boolean isStreaming = false;
     
+    // Ayarlar
     private int fps = 15, quality = 50;
     private boolean isGlobalMode = false;
     private boolean isSystemAudioOn = true;
@@ -36,6 +38,7 @@ public class MainActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         
+        // 1. Baro-BT Studios Giriş Ekranı
         TextView splashText = new TextView(this);
         splashText.setText("Baro-BT Studios Pro");
         splashText.setTextColor(0xFFBB86FC);
@@ -44,6 +47,7 @@ public class MainActivity extends AppCompatActivity {
         splashText.setBackgroundColor(0xFF121212);
         setContentView(splashText);
 
+        // 2. İzinler
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             requestPermissions(new String[]{
                 Manifest.permission.POST_NOTIFICATIONS, 
@@ -53,6 +57,7 @@ public class MainActivity extends AppCompatActivity {
             requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 101);
         }
 
+        // 3. Ekran Kaydı Başlatıcı
         projectionLauncher = registerForActivityResult(
                 new ActivityResultContracts.StartActivityForResult(),
                 result -> {
@@ -65,6 +70,7 @@ public class MainActivity extends AppCompatActivity {
                 }
         );
 
+        // 4. 3 Saniye Sonra Ana Menüye Geç
         new Handler(Looper.getMainLooper()).postDelayed(() -> {
             setContentView(R.layout.activity_main);
             initUI();
@@ -72,7 +78,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void initUI() {
-        TextView tvIpAddress = findViewById(R.id.tvIpAddress);
+        tvIpAddress = findViewById(R.id.tvIpAddress);
         tvStatus = findViewById(R.id.tvStatus);
         btnStart = findViewById(R.id.btnStart);
         Spinner spinnerResolution = findViewById(R.id.spinnerResolution);
@@ -81,34 +87,42 @@ public class MainActivity extends AppCompatActivity {
         SeekBar seekBarFps = findViewById(R.id.seekBarFps);
         SeekBar seekBarQuality = findViewById(R.id.seekBarQuality);
         RadioGroup radioGroupMode = findViewById(R.id.radioGroupMode);
+        LinearLayout layoutGlobalSettings = findViewById(R.id.layoutGlobalSettings);
         Switch switchSystemAudio = findViewById(R.id.switchSystemAudio);
         Switch switchMic = findViewById(R.id.switchMic);
 
+        // Çözünürlük Seçenekleri
         String[] resolutions = {"Orijinal (Ağır)", "1080p", "720p (Önerilen)", "480p (Hızlı)"};
         ArrayAdapter<String> adapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, resolutions);
         spinnerResolution.setAdapter(adapter);
         spinnerResolution.setSelection(2);
 
+        // IP Adresi
         String ip = getLocalIpAddress();
-        tvIpAddress.setText("TV Tarayıcısında Açın:\nhttp://" + ip + ":8080");
+        tvIpAddress.setText("Yerel Modda TV'de Açın:\nhttp://" + ip + ":8080");
 
         projectionManager = (MediaProjectionManager) getSystemService(Context.MEDIA_PROJECTION_SERVICE);
 
+        // Mod Seçimi (Yerel / Global)
         radioGroupMode.setOnCheckedChangeListener((group, checkedId) -> {
             isGlobalMode = (checkedId == R.id.radioGlobal);
             if (isGlobalMode) {
-                tvIpAddress.setText("Global Mod Aktif\n(Oda Kodu: BKT-123)");
+                layoutGlobalSettings.setVisibility(View.VISIBLE);
+                tvIpAddress.setText("Global Mod: Oda kurulacak");
             } else {
+                layoutGlobalSettings.setVisibility(View.GONE);
                 tvIpAddress.setText("Yerel Modda TV'de Açın:\nhttp://" + ip + ":8080");
             }
         });
 
+        // Ses Seçimleri
         switchSystemAudio.setChecked(isSystemAudioOn);
         switchSystemAudio.setOnCheckedChangeListener((buttonView, isChecked) -> isSystemAudioOn = isChecked);
 
         switchMic.setChecked(isMicOn);
         switchMic.setOnCheckedChangeListener((buttonView, isChecked) -> isMicOn = isChecked);
 
+        // FPS Ayarı
         seekBarFps.setProgress(fps);
         tvFpsLabel.setText("Kare Hızı: " + fps + " FPS");
         seekBarFps.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
@@ -120,6 +134,7 @@ public class MainActivity extends AppCompatActivity {
             public void onStopTrackingTouch(SeekBar seekBar) {}
         });
 
+        // Kalite Ayarı
         seekBarQuality.setProgress(quality);
         tvQualityLabel.setText("Görüntü Kalitesi: %" + quality);
         seekBarQuality.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
@@ -131,6 +146,7 @@ public class MainActivity extends AppCompatActivity {
             public void onStopTrackingTouch(SeekBar seekBar) {}
         });
 
+        // Başlat / Durdur Butonu
         btnStart.setOnClickListener(v -> {
             if (isStreaming) {
                 stopCastService();
@@ -160,6 +176,17 @@ public class MainActivity extends AppCompatActivity {
         Spinner spinnerResolution = findViewById(R.id.spinnerResolution);
         serviceIntent.putExtra("resIndex", spinnerResolution.getSelectedItemPosition());
 
+        // Eğer Global Mod seçiliyse Oda bilgilerini gönder
+        if (isGlobalMode) {
+            EditText editRoomName = findViewById(R.id.editRoomName);
+            EditText editRoomPassword = findViewById(R.id.editRoomPassword);
+            EditText editNickname = findViewById(R.id.editNickname);
+            
+            serviceIntent.putExtra("roomName", editRoomName.getText().toString());
+            serviceIntent.putExtra("roomPassword", editRoomPassword.getText().toString());
+            serviceIntent.putExtra("nickname", editNickname.getText().toString());
+        }
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             startForegroundService(serviceIntent);
         } else {
@@ -171,7 +198,7 @@ public class MainActivity extends AppCompatActivity {
         isStreaming = false;
         tvStatus.setText("Durum: Bekleniyor");
         tvStatus.setTextColor(0xFFFF5252);
-        btnStart.setText("YAYINI BAŞLAT");
+        btnStart.setText("ODAYI KUR VE YAYINI BAŞLAT");
         btnStart.setBackgroundColor(0xFFBB86FC);
 
         stopService(new Intent(this, CastService.class));
