@@ -59,7 +59,5 @@ public class AudioServer {
             for (Socket c : activeClients) { try { c.close(); } catch (Exception ignored) {} }
             activeClients.clear();
         } catch (Exception e) { e.printStackTrace(); }
-
-
     }
 }
