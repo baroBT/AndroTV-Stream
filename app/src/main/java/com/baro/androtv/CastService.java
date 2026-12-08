@@ -28,28 +28,36 @@ import android.widget.Toast;
 import org.webrtc.*;
 import java.io.ByteArrayOutputStream;
 import java.nio.ByteBuffer;
-import java.util.Collections;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import okhttp3.OkHttpClient;
+import okhttp3.Request;
+import okhttp3.WebSocket;
+import okhttp3.WebSocketListener;
 
 public class CastService extends Service {
     private MediaProjection mediaProjection;
     private VirtualDisplay virtualDisplay;
     private ImageReader imageReader;
-    private MjpegServer localServer; // Yerel Mod için
-    
-    // WebRTC Değişkenleri
-    private PeerConnectionFactory peerConnectionFactory;
-    private AudioRecord audioRecord;
-    private boolean isGlobalMode = false;
-
+    private MjpegServer localServer;
     private ExecutorService encoderExecutor = Executors.newSingleThreadExecutor();
     private HandlerThread imageThread;
     private Handler imageHandler;
     
+    private PeerConnectionFactory peerConnectionFactory;
+    private AudioRecord audioRecord;
+    private OkHttpClient webSocketClient;
+    private WebSocket webSocket;
+    private boolean isGlobalMode = false;
+    private boolean isAudioEnabled = true;
+    
     private int fps = 15;
     private int quality = 50;
     private int width, height, density;
+    private long lastFrameTime = 0;
+
+    // SENİN RENDER SUNUCU ADRESİN BURADA
+    private static final String SIGNAL_SERVER_URL = "wss://androtv-signal-server.onrender.com";
 
     private final MediaProjection.Callback projectionCallback = new MediaProjection.Callback() {
         @Override
@@ -76,7 +84,7 @@ public class CastService extends Service {
             fps = intent.getIntExtra("fps", 15);
             quality = intent.getIntExtra("quality", 50);
             isGlobalMode = intent.getBooleanExtra("isGlobalMode", false);
-            boolean isAudioEnabled = intent.getBooleanExtra("audioEnabled", true);
+            isAudioEnabled = intent.getBooleanExtra("audioEnabled", true);
             
             createNotificationChannel();
             Notification notification = buildNotification();
@@ -97,10 +105,8 @@ public class CastService extends Service {
             }
 
             if (isGlobalMode) {
-                // WebRTC Başlatma Mantığı (Sinyal sunucusuna bağlanma iskeleti)
                 initWebRTC();
             } else {
-                // Yerel MJPEG Modu
                 initLocalMode();
             }
 
@@ -113,7 +119,6 @@ public class CastService extends Service {
         }
     }
 
-    // --- YEREL MOD (MJPEG) ---
     private void initLocalMode() {
         WindowManager wm = (WindowManager) getSystemService(WINDOW_SERVICE);
         DisplayMetrics metrics = new DisplayMetrics();
@@ -130,43 +135,70 @@ public class CastService extends Service {
         setupVirtualDisplay();
     }
 
-    // --- GLOBAL MOD (WebRTC) ---
     private void initWebRTC() {
-        // WebRTC PeerConnectionFactory Başlatma
-        PeerConnectionFactory.InitializationOptions options = 
-            PeerConnectionFactory.InitializationOptions.builder(this).createInitializationOptions();
-        PeerConnectionFactory.initialize(options);
+        try {
+            PeerConnectionFactory.InitializationOptions options = 
+                PeerConnectionFactory.InitializationOptions.builder(this).createInitializationOptions();
+            PeerConnectionFactory.initialize(options);
 
-        peerConnectionFactory = PeerConnectionFactory.builder()
-                .setOptions(new PeerConnectionFactory.Options())
-                .createPeerConnectionFactory();
+            peerConnectionFactory = PeerConnectionFactory.builder()
+                    .setOptions(new PeerConnectionFactory.Options())
+                    .createPeerConnectionFactory();
 
-        // WebRTC ekran görüntüsü ve sesini gönderme mantığı
-        // NOT: Gerçek bir bağlantı için Sinyal Sunucusu (WebSocket) kodu gerekir.
+            // WebSocket Bağlantısını Başlat
+            webSocketClient = new OkHttpClient();
+            Request request = new Request.Builder().url(SIGNAL_SERVER_URL).build();
+
+            webSocket = webSocketClient.newWebSocket(request, new WebSocketListener() {
+                @Override
+                public void onOpen(WebSocket webSocket, okhttp3.Response response) {
+                    // Odaya katıl
+                    String joinMessage = "{\"type\": \"join\", \"room\": \"Baro-BT-Odasi\"}";
+                    webSocket.send(joinMessage);
+                }
+
+                @Override
+                public void onMessage(WebSocket webSocket, String text) {
+                    // Gelen sinyalleri işle (Offer, Answer, ICE)
+                }
+
+                @Override
+                public void onFailure(WebSocket webSocket, Throwable t, okhttp3.Response response) {
+                    t.printStackTrace();
+                }
+            });
+
+            setupVirtualDisplay(); // Görüntüyü yakalamaya başla (WebRTC için)
+
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
     }
 
-    // --- SES YAKALAMA (AudioPlaybackCapture) ---
     private void startAudioCapture() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            AudioPlaybackCaptureConfiguration config = new AudioPlaybackCaptureConfiguration.Builder(mediaProjection)
-                    .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
-                    .addMatchingUsage(AudioAttributes.USAGE_GAME)
-                    .build();
+            try {
+                AudioPlaybackCaptureConfiguration config = new AudioPlaybackCaptureConfiguration.Builder(mediaProjection)
+                        .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
+                        .addMatchingUsage(AudioAttributes.USAGE_GAME)
+                        .build();
 
-            AudioFormat format = new AudioFormat.Builder()
-                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                    .setSampleRate(44100)
-                    .setChannelMask(AudioFormat.CHANNEL_IN_STEREO)
-                    .build();
+                AudioFormat format = new AudioFormat.Builder()
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setSampleRate(44100)
+                        .setChannelMask(AudioFormat.CHANNEL_IN_STEREO)
+                        .build();
 
-            audioRecord = new AudioRecord.Builder()
-                    .setAudioFormat(format)
-                    .setBufferSizeInBytes(4096)
-                    .setAudioPlaybackCaptureConfig(config)
-                    .build();
+                audioRecord = new AudioRecord.Builder()
+                        .setAudioFormat(format)
+                        .setBufferSizeInBytes(4096)
+                        .setAudioPlaybackCaptureConfig(config)
+                        .build();
 
-            audioRecord.startRecording();
-            // Ses verisi buradan okunup (read) WebRTC veya başka bir yere gönderilir.
+                audioRecord.startRecording();
+            } catch (Exception e) {
+                e.printStackTrace();
+            }
         }
     }
 
@@ -186,7 +218,14 @@ public class CastService extends Service {
                 Image image = reader.acquireLatestImage();
                 if (image == null) return;
 
-                if (!isGlobalMode) { // Sadece Yerel Modda JPEG'e çevirip sunucuya at
+                if (!isGlobalMode) { // Yerel Mod
+                    long currentTime = System.currentTimeMillis();
+                    if (currentTime - lastFrameTime < (1000 / fps)) {
+                        image.close();
+                        return;
+                    }
+                    lastFrameTime = currentTime;
+
                     encoderExecutor.execute(() -> {
                         try {
                             Image.Plane[] planes = image.getPlanes();
@@ -270,6 +309,10 @@ public class CastService extends Service {
         
         if (peerConnectionFactory != null) {
             peerConnectionFactory.dispose();
+        }
+        
+        if (webSocket != null) {
+            webSocket.close(1000, "Service destroyed");
         }
         
         super.onDestroy();
