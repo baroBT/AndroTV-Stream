@@ -10,6 +10,10 @@ import android.graphics.Bitmap;
 import android.graphics.PixelFormat;
 import android.hardware.display.DisplayManager;
 import android.hardware.display.VirtualDisplay;
+import android.media.AudioAttributes;
+import android.media.AudioFormat;
+import android.media.AudioPlaybackCaptureConfiguration;
+import android.media.AudioRecord;
 import android.media.Image;
 import android.media.ImageReader;
 import android.media.projection.MediaProjection;
@@ -21,8 +25,10 @@ import android.os.IBinder;
 import android.util.DisplayMetrics;
 import android.view.WindowManager;
 import android.widget.Toast;
+import org.webrtc.*;
 import java.io.ByteArrayOutputStream;
 import java.nio.ByteBuffer;
+import java.util.Collections;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -30,7 +36,13 @@ public class CastService extends Service {
     private MediaProjection mediaProjection;
     private VirtualDisplay virtualDisplay;
     private ImageReader imageReader;
-    private MjpegServer server;
+    private MjpegServer localServer; // Yerel Mod için
+    
+    // WebRTC Değişkenleri
+    private PeerConnectionFactory peerConnectionFactory;
+    private AudioRecord audioRecord;
+    private boolean isGlobalMode = false;
+
     private ExecutorService encoderExecutor = Executors.newSingleThreadExecutor();
     private HandlerThread imageThread;
     private Handler imageHandler;
@@ -38,7 +50,6 @@ public class CastService extends Service {
     private int fps = 15;
     private int quality = 50;
     private int width, height, density;
-    private long lastFrameTime = 0;
 
     private final MediaProjection.Callback projectionCallback = new MediaProjection.Callback() {
         @Override
@@ -64,8 +75,9 @@ public class CastService extends Service {
 
             fps = intent.getIntExtra("fps", 15);
             quality = intent.getIntExtra("quality", 50);
-            int resIndex = intent.getIntExtra("resIndex", 2);
-
+            isGlobalMode = intent.getBooleanExtra("isGlobalMode", false);
+            boolean isAudioEnabled = intent.getBooleanExtra("audioEnabled", true);
+            
             createNotificationChannel();
             Notification notification = buildNotification();
             
@@ -75,41 +87,86 @@ public class CastService extends Service {
                 startForeground(1, notification);
             }
 
-            WindowManager wm = (WindowManager) getSystemService(WINDOW_SERVICE);
-            DisplayMetrics metrics = new DisplayMetrics();
-            wm.getDefaultDisplay().getRealMetrics(metrics);
-            
-            int realWidth = metrics.widthPixels;
-            int realHeight = metrics.heightPixels;
-            int realDensity = metrics.densityDpi;
-
-            float scale = 1.0f;
-            if (resIndex == 1) { scale = Math.min(1920f / Math.max(realWidth, realHeight), 1080f / Math.min(realWidth, realHeight)); }
-            else if (resIndex == 2) { scale = Math.min(1280f / Math.max(realWidth, realHeight), 720f / Math.min(realWidth, realHeight)); }
-            else if (resIndex == 3) { scale = Math.min(854f / Math.max(realWidth, realHeight), 480f / Math.min(realWidth, realHeight)); }
-
-            width = (int) (realWidth * scale);
-            height = (int) (realHeight * scale);
-            density = (int) (realDensity * scale);
-
-            width = width % 2 == 0 ? width : width - 1;
-            height = height % 2 == 0 ? height : height - 1;
-
-            server = new MjpegServer(8080);
-            server.setFps(fps);
-            server.start();
-
             MediaProjectionManager manager = (MediaProjectionManager) getSystemService(MEDIA_PROJECTION_SERVICE);
             mediaProjection = manager.getMediaProjection(resultCode, data);
             mediaProjection.registerCallback(projectionCallback, null);
 
-            setupVirtualDisplay();
+            // Ses yakalama başlat
+            if (isAudioEnabled) {
+                startAudioCapture();
+            }
+
+            if (isGlobalMode) {
+                // WebRTC Başlatma Mantığı (Sinyal sunucusuna bağlanma iskeleti)
+                initWebRTC();
+            } else {
+                // Yerel MJPEG Modu
+                initLocalMode();
+            }
+
             return START_STICKY;
 
         } catch (Exception e) {
             Toast.makeText(this, "SERVIS HATASI: " + e.getMessage(), Toast.LENGTH_LONG).show();
             e.printStackTrace();
             return START_NOT_STICKY;
+        }
+    }
+
+    // --- YEREL MOD (MJPEG) ---
+    private void initLocalMode() {
+        WindowManager wm = (WindowManager) getSystemService(WINDOW_SERVICE);
+        DisplayMetrics metrics = new DisplayMetrics();
+        wm.getDefaultDisplay().getRealMetrics(metrics);
+        
+        width = metrics.widthPixels;
+        height = metrics.heightPixels;
+        density = metrics.densityDpi;
+
+        localServer = new MjpegServer(8080);
+        localServer.setFps(fps);
+        localServer.start();
+        
+        setupVirtualDisplay();
+    }
+
+    // --- GLOBAL MOD (WebRTC) ---
+    private void initWebRTC() {
+        // WebRTC PeerConnectionFactory Başlatma
+        PeerConnectionFactory.InitializationOptions options = 
+            PeerConnectionFactory.InitializationOptions.builder(this).createInitializationOptions();
+        PeerConnectionFactory.initialize(options);
+
+        peerConnectionFactory = PeerConnectionFactory.builder()
+                .setOptions(new PeerConnectionFactory.Options())
+                .createPeerConnectionFactory();
+
+        // WebRTC ekran görüntüsü ve sesini gönderme mantığı
+        // NOT: Gerçek bir bağlantı için Sinyal Sunucusu (WebSocket) kodu gerekir.
+    }
+
+    // --- SES YAKALAMA (AudioPlaybackCapture) ---
+    private void startAudioCapture() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            AudioPlaybackCaptureConfiguration config = new AudioPlaybackCaptureConfiguration.Builder(mediaProjection)
+                    .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
+                    .addMatchingUsage(AudioAttributes.USAGE_GAME)
+                    .build();
+
+            AudioFormat format = new AudioFormat.Builder()
+                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                    .setSampleRate(44100)
+                    .setChannelMask(AudioFormat.CHANNEL_IN_STEREO)
+                    .build();
+
+            audioRecord = new AudioRecord.Builder()
+                    .setAudioFormat(format)
+                    .setBufferSizeInBytes(4096)
+                    .setAudioPlaybackCaptureConfig(config)
+                    .build();
+
+            audioRecord.startRecording();
+            // Ses verisi buradan okunup (read) WebRTC veya başka bir yere gönderilir.
         }
     }
 
@@ -129,46 +186,43 @@ public class CastService extends Service {
                 Image image = reader.acquireLatestImage();
                 if (image == null) return;
 
-                long currentTime = System.currentTimeMillis();
-                if (currentTime - lastFrameTime < (1000 / fps)) {
+                if (!isGlobalMode) { // Sadece Yerel Modda JPEG'e çevirip sunucuya at
+                    encoderExecutor.execute(() -> {
+                        try {
+                            Image.Plane[] planes = image.getPlanes();
+                            ByteBuffer buffer = planes[0].getBuffer();
+                            int pixelStride = planes[0].getPixelStride();
+                            int rowStride = planes[0].getRowStride();
+                            int rowPadding = rowStride - pixelStride * width;
+
+                            Bitmap bitmap = Bitmap.createBitmap(width + rowPadding / pixelStride, height, Bitmap.Config.ARGB_8888);
+                            buffer.rewind();
+                            bitmap.copyPixelsFromBuffer(buffer);
+
+                            Bitmap croppedBitmap = Bitmap.createBitmap(bitmap, 0, 0, width, height);
+                            ByteArrayOutputStream baos = new ByteArrayOutputStream();
+                            croppedBitmap.compress(Bitmap.CompressFormat.JPEG, quality, baos);
+                            byte[] jpegBytes = baos.toByteArray();
+
+                            if (localServer != null) localServer.setLatestFrame(jpegBytes);
+                            
+                            bitmap.recycle();
+                            croppedBitmap.recycle();
+                            baos.close();
+                        } catch (Exception e) {
+                            e.printStackTrace();
+                        } finally {
+                            image.close();
+                        }
+                    });
+                } else {
+                    // Global Modda resim WebRTC'ye gönderilir
                     image.close();
-                    return;
                 }
-                lastFrameTime = currentTime;
-
-                encoderExecutor.execute(() -> {
-                    try {
-                        Image.Plane[] planes = image.getPlanes();
-                        ByteBuffer buffer = planes[0].getBuffer();
-                        int pixelStride = planes[0].getPixelStride();
-                        int rowStride = planes[0].getRowStride();
-                        int rowPadding = rowStride - pixelStride * width;
-
-                        Bitmap bitmap = Bitmap.createBitmap(width + rowPadding / pixelStride, height, Bitmap.Config.ARGB_8888);
-                        buffer.rewind();
-                        bitmap.copyPixelsFromBuffer(buffer);
-
-                        Bitmap croppedBitmap = Bitmap.createBitmap(bitmap, 0, 0, width, height);
-
-                        ByteArrayOutputStream baos = new ByteArrayOutputStream();
-                        croppedBitmap.compress(Bitmap.CompressFormat.JPEG, quality, baos);
-                        byte[] jpegBytes = baos.toByteArray();
-
-                        if (server != null) server.setLatestFrame(jpegBytes);
-                        
-                        bitmap.recycle();
-                        croppedBitmap.recycle();
-                        baos.close();
-                    } catch (Exception e) {
-                        e.printStackTrace();
-                    } finally {
-                        image.close();
-                    }
-                });
             }, imageHandler);
 
         } catch (Exception e) {
-            Toast.makeText(this, "EKRAN HATASI: " + e.getMessage(), Toast.LENGTH_LONG).show();
+            e.printStackTrace();
         }
     }
 
@@ -187,7 +241,7 @@ public class CastService extends Service {
         } else {
             builder = new Notification.Builder(this);
         }
-        return builder.setContentTitle("AndroTV Stream")
+        return builder.setContentTitle("Baro-BT Studios Pro")
                 .setContentText("Ekranınız yayınlanıyor...")
                 .setSmallIcon(android.R.drawable.ic_menu_camera)
                 .setOngoing(true)
@@ -196,26 +250,28 @@ public class CastService extends Service {
 
     @Override
     public void onDestroy() {
-        if (imageReader != null) {
-            imageReader.setOnImageAvailableListener(null, null);
-        }
+        if (imageReader != null) imageReader.setOnImageAvailableListener(null, null);
         if (virtualDisplay != null) virtualDisplay.release();
-        if (encoderExecutor != null) {
-            encoderExecutor.shutdownNow();
+        if (encoderExecutor != null) encoderExecutor.shutdownNow();
+        if (imageThread != null) imageThread.quitSafely();
+        if (imageReader != null) imageReader.close();
+        
+        if (audioRecord != null) {
+            audioRecord.stop();
+            audioRecord.release();
         }
-        if (imageThread != null) {
-            imageThread.quitSafely();
-        }
-        if (imageReader != null) {
-            imageReader.close();
-        }
+        
         if (mediaProjection != null) {
             mediaProjection.unregisterCallback(projectionCallback);
             mediaProjection.stop();
         }
-        if (server != null) {
-            server.stop();
+        
+        if (localServer != null) localServer.stop();
+        
+        if (peerConnectionFactory != null) {
+            peerConnectionFactory.dispose();
         }
+        
         super.onDestroy();
     }
 
