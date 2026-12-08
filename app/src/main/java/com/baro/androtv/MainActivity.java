@@ -132,11 +132,16 @@ public class MainActivity extends Activity {
             Spinner spinnerResolution = findViewById(R.id.spinnerResolution);
             serviceIntent.putExtra("resIndex", spinnerResolution.getSelectedItemPosition());
             
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                startForegroundService(serviceIntent);
-            } else {
-                startService(serviceIntent);
-            }
+try {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        startForegroundService(serviceIntent);
+    } else {
+        startService(serviceIntent);
+    }
+} catch (Exception e) {
+    tvStatus.setText("Hata: " + e.getMessage());
+    tvStatus.setTextColor(0xFFFF0000);
+}
         }
     }
 }
