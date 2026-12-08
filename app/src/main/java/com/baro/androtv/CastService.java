@@ -33,6 +33,10 @@ import java.io.ByteArrayOutputStream;
 import java.nio.ByteBuffer;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import okhttp3.OkHttpClient;
+import okhttp3.Request;
+import okhttp3.WebSocket;
+import okhttp3.WebSocketListener;
 
 public class CastService extends Service {
     private MediaProjection mediaProjection;
@@ -46,14 +50,21 @@ public class CastService extends Service {
     
     private AudioRecord audioRecord;
     private MediaCodec audioEncoder;
+    private PeerConnectionFactory peerConnectionFactory;
+    private OkHttpClient webSocketClient;
+    private WebSocket webSocket;
+    
     private boolean isGlobalMode = false;
-    private boolean isAudioEnabled = true;
+    private boolean isSystemAudioOn = true;
+    private boolean isMicOn = false;
     private boolean isRecordingAudio = false;
     
     private int fps = 15;
     private int quality = 50;
     private int width, height, density;
     private long lastFrameTime = 0;
+    
+    // RENDER SUNUCU ADRESİN
     private static final String SIGNAL_SERVER_URL = "wss://androtv-signal-server.onrender.com";
 
     private final MediaProjection.Callback projectionCallback = new MediaProjection.Callback() {
@@ -73,7 +84,9 @@ public class CastService extends Service {
             fps = intent.getIntExtra("fps", 15);
             quality = intent.getIntExtra("quality", 50);
             isGlobalMode = intent.getBooleanExtra("isGlobalMode", false);
-            isAudioEnabled = intent.getBooleanExtra("audioEnabled", true);
+            isSystemAudioOn = intent.getBooleanExtra("systemAudio", true);
+            isMicOn = intent.getBooleanExtra("micAudio", false);
+            int resIndex = intent.getIntExtra("resIndex", 2);
 
             createNotificationChannel();
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -82,97 +95,114 @@ public class CastService extends Service {
                 startForeground(1, buildNotification());
             }
 
-            mediaProjection = ((MediaProjectionManager) getSystemService(MEDIA_PROJECTION_SERVICE)).getMediaProjection(resultCode, data);
+            MediaProjectionManager manager = (MediaProjectionManager) getSystemService(MEDIA_PROJECTION_SERVICE);
+            mediaProjection = manager.getMediaProjection(resultCode, data);
             mediaProjection.registerCallback(projectionCallback, null);
 
-            if (isAudioEnabled) startAudioCapture();
-            if (isGlobalMode) initWebRTC(); else initLocalMode();
+            // Ekran Boyutlarını Al
+            WindowManager wm = (WindowManager) getSystemService(WINDOW_SERVICE);
+            DisplayMetrics metrics = new DisplayMetrics();
+            wm.getDefaultDisplay().getRealMetrics(metrics);
+            width = metrics.widthPixels;
+            height = metrics.heightPixels;
+            density = metrics.densityDpi;
+
+            // Çözünürlük Ayarı
+            if (resIndex == 1) { width = 1920; height = 1080; }
+            else if (resIndex == 2) { width = 1280; height = 720; }
+            else if (resIndex == 3) { width = 854; height = 480; }
+
+            // Ses Ayarları
+            if (isSystemAudioOn) startAudioCapture(true);
+            if (isMicOn) startAudioCapture(false);
+
+            // Yayın Modu
+            if (isGlobalMode) {
+                initWebRTC();
+            } else {
+                initLocalMode();
+            }
+
             return START_STICKY;
+
         } catch (Exception e) {
             Toast.makeText(this, "HATA: " + e.getMessage(), Toast.LENGTH_LONG).show();
+            e.printStackTrace();
             return START_NOT_STICKY;
         }
     }
 
     private void initLocalMode() {
-        WindowManager wm = (WindowManager) getSystemService(WINDOW_SERVICE);
-        DisplayMetrics metrics = new DisplayMetrics();
-        wm.getDefaultDisplay().getRealMetrics(metrics);
-        width = metrics.widthPixels;
-        height = metrics.heightPixels;
-        density = metrics.densityDpi;
-
         localServer = new MjpegServer(8080);
         localServer.setFps(fps);
         localServer.start();
-
-        if (isAudioEnabled) {
-            audioServer = new AudioServer(8081);
-            audioServer.start();
-        }
+        audioServer = new AudioServer(8081);
+        audioServer.start();
         setupVirtualDisplay();
     }
 
     private void initWebRTC() {
-        // WebRTC Başlatma (Sinyal sunucusuna bağlanma)
         try {
             PeerConnectionFactory.initialize(PeerConnectionFactory.InitializationOptions.builder(this).createInitializationOptions());
-            PeerConnectionFactory peerConnectionFactory = PeerConnectionFactory.builder().createPeerConnectionFactory();
-            okhttp3.OkHttpClient client = new okhttp3.OkHttpClient();
-            client.newWebSocket(new okhttp3.Request.Builder().url(SIGNAL_SERVER_URL).build(), new okhttp3.WebSocketListener() {
+            peerConnectionFactory = PeerConnectionFactory.builder().createPeerConnectionFactory();
+            webSocketClient = new OkHttpClient();
+            Request request = new Request.Builder().url(SIGNAL_SERVER_URL).build();
+            webSocket = webSocketClient.newWebSocket(request, new WebSocketListener() {
                 @Override
-                public void onOpen(okhttp3.WebSocket webSocket, okhttp3.Response response) {
+                public void onOpen(WebSocket webSocket, okhttp3.Response response) {
                     webSocket.send("{\"type\": \"join\", \"room\": \"Baro-BT-Odasi\"}");
+                }
+                @Override
+                public void onMessage(WebSocket webSocket, String text) {
+                    // Gelen WebRTC sinyalleri burada işlenecek
+                }
+                @Override
+                public void onFailure(WebSocket webSocket, Throwable t, okhttp3.Response response) {
+                    t.printStackTrace();
                 }
             });
             setupVirtualDisplay();
         } catch (Exception e) { e.printStackTrace(); }
     }
 
-    private void startAudioCapture() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            try {
+    private void startAudioCapture(boolean isSystemAudio) {
+        try {
+            if (isSystemAudio && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 AudioPlaybackCaptureConfiguration config = new AudioPlaybackCaptureConfiguration.Builder(mediaProjection)
                         .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
                         .addMatchingUsage(AudioAttributes.USAGE_GAME)
                         .build();
-
-                AudioFormat format = new AudioFormat.Builder()
-                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                        .setSampleRate(44100)
-                        .setChannelMask(AudioFormat.CHANNEL_IN_STEREO)
-                        .build();
-
                 audioRecord = new AudioRecord.Builder()
-                        .setAudioFormat(format)
+                        .setAudioFormat(new AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(44100).setChannelMask(AudioFormat.CHANNEL_IN_STEREO).build())
                         .setBufferSizeInBytes(4096)
                         .setAudioPlaybackCaptureConfig(config)
                         .build();
+            } else {
+                int bufferSize = AudioRecord.getMinBufferSize(44100, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
+                audioRecord = new AudioRecord(android.media.MediaRecorder.AudioSource.MIC, 44100, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, bufferSize);
+            }
 
-                // AAC Encoder Kurulumu (İnterneti az harcaması için)
-                MediaFormat mediaFormat = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, 44100, 2);
-                mediaFormat.setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC);
-                mediaFormat.setInteger(MediaFormat.KEY_BIT_RATE, 128000); // 128kbps (Az internet)
-                mediaEncoder = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC);
-                mediaEncoder.configure(mediaFormat, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
-                mediaEncoder.start();
-                audioRecord.startRecording();
-                isRecordingAudio = true;
+            MediaFormat mediaFormat = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, 44100, 2);
+            mediaFormat.setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC);
+            mediaFormat.setInteger(MediaFormat.KEY_BIT_RATE, 128000);
+            audioEncoder = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC);
+            audioEncoder.configure(mediaFormat, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
+            audioEncoder.start();
+            audioRecord.startRecording();
+            isRecordingAudio = true;
 
-                new Thread(() -> {
-                    byte[] buffer = new byte[4096];
-                    MediaCodec.BufferInfo bufferInfo = new MediaCodec.BufferInfo();
-                    while (isRecordingAudio) {
-                        int read = audioRecord.read(buffer, 0, buffer.length);
-                        if (read > 0) {
-                            // Kodlama işlemi (Basitleştirilmiş)
-                            // Gerçekte burada MediaCodec'e buffer verilir ve çıktı alınır.
-                            // Test amaçlı olduğu için bu kısmı iskelet olarak bırakıyorum.
-                        }
+            new Thread(() -> {
+                byte[] buffer = new byte[4096];
+                while (isRecordingAudio) {
+                    int read = audioRecord.read(buffer, 0, buffer.length);
+                    if (read > 0 && audioServer != null && !isGlobalMode) {
+                        // Yerel modda sesi yayına gönder (Basitleştirilmiş)
+                        audioServer.broadcastAudio(buffer);
                     }
-                }).start();
-            } catch (Exception e) { e.printStackTrace(); }
-        }
+                }
+            }).start();
+
+        } catch (Exception e) { e.printStackTrace(); }
     }
 
     private void setupVirtualDisplay() {
@@ -180,7 +210,6 @@ public class CastService extends Service {
             imageThread = new HandlerThread("ImageThread");
             imageThread.start();
             imageHandler = new Handler(imageThread.getLooper());
-
             imageReader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 3);
             virtualDisplay = mediaProjection.createVirtualDisplay("AndroTV", width, height, density,
                     DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, imageReader.getSurface(), null, null);
@@ -239,6 +268,8 @@ public class CastService extends Service {
         if (mediaProjection != null) { mediaProjection.unregisterCallback(projectionCallback); mediaProjection.stop(); }
         if (localServer != null) localServer.stop();
         if (audioServer != null) audioServer.stop();
+        if (webSocket != null) webSocket.close(1000, "Service destroyed");
+        if (peerConnectionFactory != null) peerConnectionFactory.dispose();
         super.onDestroy();
     }
 
