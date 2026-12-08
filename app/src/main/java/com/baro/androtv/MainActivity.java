@@ -1,17 +1,23 @@
 package com.baro.androtv;
 
+import android.Manifest;
 import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.media.projection.MediaProjectionManager;
-import android.net.wifi.WifiManager;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
-import android.text.format.Formatter;
 import android.widget.*;
+import java.net.InetAddress;
+import java.net.NetworkInterface;
+import java.util.Collections;
+import java.util.List;
 
 public class MainActivity extends Activity {
     private static final int REQUEST_CODE = 100;
+    private static final int PERMISSION_CODE = 101;
     private MediaProjectionManager projectionManager;
     private int fps = 15, quality = 50;
 
@@ -25,13 +31,20 @@ public class MainActivity extends Activity {
         splashText.setTextColor(0xFFBB86FC);
         splashText.setTextSize(32);
         splashText.setGravity(android.view.Gravity.CENTER);
+        splashText.setBackgroundColor(0xFF121212);
         setContentView(splashText);
 
+        // 2. Bildirim İzni İste (Android 13+)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, PERMISSION_CODE);
+            }
+        }
+
         new Handler().postDelayed(() -> {
-            // 2. Ana Menüyü Yükle
             setContentView(R.layout.activity_main);
             initUI();
-        }, 3000); // 3 Saniye
+        }, 3000);
     }
 
     private void initUI() {
@@ -49,8 +62,8 @@ public class MainActivity extends Activity {
         spinnerResolution.setAdapter(adapter);
         spinnerResolution.setSelection(2);
 
-        WifiManager wm = (WifiManager) getApplicationContext().getSystemService(WIFI_SERVICE);
-        String ip = Formatter.formatIpAddress(wm.getConnectionInfo().getIpAddress());
+        // IP Adresini Bul (Hotspot Dahil)
+        String ip = getLocalIpAddress();
         tvIpAddress.setText("TV Tarayıcısında Açın:\nhttp://" + ip + ":8080");
 
         projectionManager = (MediaProjectionManager) getSystemService(Context.MEDIA_PROJECTION_SERVICE);
@@ -79,6 +92,25 @@ public class MainActivity extends Activity {
         });
     }
 
+    // Hotspot veya Wi-Fi IP'sini bulma fonksiyonu
+    private String getLocalIpAddress() {
+        try {
+            List<NetworkInterface> interfaces = Collections.list(NetworkInterface.getNetworkInterfaces());
+            for (NetworkInterface intf : interfaces) {
+                List<InetAddress> addrs = Collections.list(intf.getInetAddresses());
+                for (InetAddress addr : addrs) {
+                    if (!addr.isLoopbackAddress() && addr instanceof java.net.Inet4Address) {
+                        String sAddr = addr.getHostAddress();
+                        if (sAddr != null && !sAddr.contains(":")) {
+                            return sAddr;
+                        }
+                    }
+                }
+            }
+        } catch (Exception ex) { }
+        return "127.0.0.1"; 
+    }
+
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
@@ -96,9 +128,15 @@ public class MainActivity extends Activity {
             serviceIntent.putExtra("data", data);
             serviceIntent.putExtra("fps", fps);
             serviceIntent.putExtra("quality", quality);
-            serviceIntent.putExtra("resIndex", findViewById(R.id.spinnerResolution) != null ? ((Spinner)findViewById(R.id.spinnerResolution)).getSelectedItemPosition() : 2);
             
-            startForegroundService(serviceIntent);
+            Spinner spinnerResolution = findViewById(R.id.spinnerResolution);
+            serviceIntent.putExtra("resIndex", spinnerResolution.getSelectedItemPosition());
+            
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                startForegroundService(serviceIntent);
+            } else {
+                startService(serviceIntent);
+            }
         }
     }
 }
