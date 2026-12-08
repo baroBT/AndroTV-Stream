@@ -64,7 +64,6 @@ public class CastService extends Service {
     private int width, height, density;
     private long lastFrameTime = 0;
     
-    // RENDER SUNUCU ADRESİN
     private static final String SIGNAL_SERVER_URL = "wss://androtv-signal-server.onrender.com";
 
     private final MediaProjection.Callback projectionCallback = new MediaProjection.Callback() {
@@ -99,7 +98,6 @@ public class CastService extends Service {
             mediaProjection = manager.getMediaProjection(resultCode, data);
             mediaProjection.registerCallback(projectionCallback, null);
 
-            // Ekran Boyutlarını Al
             WindowManager wm = (WindowManager) getSystemService(WINDOW_SERVICE);
             DisplayMetrics metrics = new DisplayMetrics();
             wm.getDefaultDisplay().getRealMetrics(metrics);
@@ -107,18 +105,15 @@ public class CastService extends Service {
             height = metrics.heightPixels;
             density = metrics.densityDpi;
 
-            // Çözünürlük Ayarı
             if (resIndex == 1) { width = 1920; height = 1080; }
             else if (resIndex == 2) { width = 1280; height = 720; }
             else if (resIndex == 3) { width = 854; height = 480; }
 
-            // Ses Ayarları
             if (isSystemAudioOn) startAudioCapture(true);
             if (isMicOn) startAudioCapture(false);
 
-            // Yayın Modu
             if (isGlobalMode) {
-                initWebRTC();
+                initWebRTC(intent);
             } else {
                 initLocalMode();
             }
@@ -141,20 +136,27 @@ public class CastService extends Service {
         setupVirtualDisplay();
     }
 
-    private void initWebRTC() {
+    private void initWebRTC(Intent intent) {
         try {
+            String roomName = intent.getStringExtra("roomName");
+            String roomPassword = intent.getStringExtra("roomPassword");
+            String nickname = intent.getStringExtra("nickname");
+
             PeerConnectionFactory.initialize(PeerConnectionFactory.InitializationOptions.builder(this).createInitializationOptions());
             peerConnectionFactory = PeerConnectionFactory.builder().createPeerConnectionFactory();
+            
             webSocketClient = new OkHttpClient();
             Request request = new Request.Builder().url(SIGNAL_SERVER_URL).build();
+            
             webSocket = webSocketClient.newWebSocket(request, new WebSocketListener() {
                 @Override
                 public void onOpen(WebSocket webSocket, okhttp3.Response response) {
-                    webSocket.send("{\"type\": \"join\", \"room\": \"Baro-BT-Odasi\"}");
+                    String createRoomJson = "{\"type\": \"create_room\", \"room\": \"" + roomName + "\", \"password\": \"" + roomPassword + "\", \"nickname\": \"" + nickname + "\"}";
+                    webSocket.send(createRoomJson);
                 }
                 @Override
                 public void onMessage(WebSocket webSocket, String text) {
-                    // Gelen WebRTC sinyalleri burada işlenecek
+                    // WebRTC Sinyalleri burada işlenecek
                 }
                 @Override
                 public void onFailure(WebSocket webSocket, Throwable t, okhttp3.Response response) {
@@ -182,12 +184,6 @@ public class CastService extends Service {
                 audioRecord = new AudioRecord(android.media.MediaRecorder.AudioSource.MIC, 44100, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, bufferSize);
             }
 
-            MediaFormat mediaFormat = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, 44100, 2);
-            mediaFormat.setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC);
-            mediaFormat.setInteger(MediaFormat.KEY_BIT_RATE, 128000);
-            audioEncoder = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC);
-            audioEncoder.configure(mediaFormat, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
-            audioEncoder.start();
             audioRecord.startRecording();
             isRecordingAudio = true;
 
@@ -196,7 +192,6 @@ public class CastService extends Service {
                 while (isRecordingAudio) {
                     int read = audioRecord.read(buffer, 0, buffer.length);
                     if (read > 0 && audioServer != null && !isGlobalMode) {
-                        // Yerel modda sesi yayına gönder (Basitleştirilmiş)
                         audioServer.broadcastAudio(buffer);
                     }
                 }
@@ -264,7 +259,6 @@ public class CastService extends Service {
         if (imageThread != null) imageThread.quitSafely();
         if (imageReader != null) imageReader.close();
         if (audioRecord != null) { isRecordingAudio = false; audioRecord.stop(); audioRecord.release(); }
-        if (audioEncoder != null) { audioEncoder.stop(); audioEncoder.release(); }
         if (mediaProjection != null) { mediaProjection.unregisterCallback(projectionCallback); mediaProjection.stop(); }
         if (localServer != null) localServer.stop();
         if (audioServer != null) audioServer.stop();
