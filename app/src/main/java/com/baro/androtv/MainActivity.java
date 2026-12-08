@@ -22,28 +22,36 @@ import java.util.List;
 
 public class MainActivity extends AppCompatActivity {
     private MediaProjectionManager projectionManager;
-    private int fps = 15, quality = 50;
     private ActivityResultLauncher<Intent> projectionLauncher;
     private Button btnStart;
     private TextView tvStatus;
     private boolean isStreaming = false;
+    
+    // Ayarlar
+    private int fps = 15, quality = 50;
+    private boolean isGlobalMode = false;
+    private boolean isAudioEnabled = true;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         
         TextView splashText = new TextView(this);
-        splashText.setText("Baro-BT Studios");
+        splashText.setText("Baro-BT Studios Pro");
         splashText.setTextColor(0xFFBB86FC);
         splashText.setTextSize(32);
         splashText.setGravity(android.view.Gravity.CENTER);
         splashText.setBackgroundColor(0xFF121212);
         setContentView(splashText);
 
+        // İzinler
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-                requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 101);
-            }
+            requestPermissions(new String[]{
+                Manifest.permission.POST_NOTIFICATIONS, 
+                Manifest.permission.RECORD_AUDIO
+            }, 101);
+        } else {
+            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 101);
         }
 
         projectionLauncher = registerForActivityResult(
@@ -73,6 +81,8 @@ public class MainActivity extends AppCompatActivity {
         TextView tvQualityLabel = findViewById(R.id.tvQualityLabel);
         SeekBar seekBarFps = findViewById(R.id.seekBarFps);
         SeekBar seekBarQuality = findViewById(R.id.seekBarQuality);
+        RadioGroup radioGroupMode = findViewById(R.id.radioGroupMode);
+        Switch switchAudio = findViewById(R.id.switchAudio);
 
         String[] resolutions = {"Orijinal (Ağır)", "1080p", "720p (Önerilen)", "480p (Hızlı)"};
         ArrayAdapter<String> adapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, resolutions);
@@ -80,10 +90,25 @@ public class MainActivity extends AppCompatActivity {
         spinnerResolution.setSelection(2);
 
         String ip = getLocalIpAddress();
-        tvIpAddress.setText("TV Tarayıcısında Açın:\nhttp://" + ip + ":8080");
+        tvIpAddress.setText("Yerel Modda TV'de Açın:\nhttp://" + ip + ":8080");
 
         projectionManager = (MediaProjectionManager) getSystemService(Context.MEDIA_PROJECTION_SERVICE);
 
+        // Mod Seçimi
+        radioGroupMode.setOnCheckedChangeListener((group, checkedId) -> {
+            isGlobalMode = (checkedId == R.id.radioGlobal);
+            if (isGlobalMode) {
+                tvIpAddress.setText("Global Mod Aktif\n(Oda Kodu: BKT-123)");
+            } else {
+                tvIpAddress.setText("Yerel Modda TV'de Açın:\nhttp://" + ip + ":8080");
+            }
+        });
+
+        // Ses Seçimi
+        switchAudio.setChecked(isAudioEnabled);
+        switchAudio.setOnCheckedChangeListener((buttonView, isChecked) -> isAudioEnabled = isChecked);
+
+        // FPS Ayarı
         seekBarFps.setProgress(fps);
         tvFpsLabel.setText("Kare Hızı: " + fps + " FPS");
         seekBarFps.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
@@ -95,6 +120,7 @@ public class MainActivity extends AppCompatActivity {
             public void onStopTrackingTouch(SeekBar seekBar) {}
         });
 
+        // Kalite Ayarı
         seekBarQuality.setProgress(quality);
         tvQualityLabel.setText("Görüntü Kalitesi: %" + quality);
         seekBarQuality.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
@@ -128,6 +154,8 @@ public class MainActivity extends AppCompatActivity {
         serviceIntent.putExtra("data", data);
         serviceIntent.putExtra("fps", fps);
         serviceIntent.putExtra("quality", quality);
+        serviceIntent.putExtra("isGlobalMode", isGlobalMode);
+        serviceIntent.putExtra("audioEnabled", isAudioEnabled);
         
         Spinner spinnerResolution = findViewById(R.id.spinnerResolution);
         serviceIntent.putExtra("resIndex", spinnerResolution.getSelectedItemPosition());
@@ -141,31 +169,19 @@ public class MainActivity extends AppCompatActivity {
 
     private void stopCastService() {
         isStreaming = false;
-        tvStatus.setText("Durum: Yayın Durduruldu");
-        tvStatus.setTextColor(0xFFFFFFFF);
+        tvStatus.setText("Durum: Bekleniyor");
+        tvStatus.setTextColor(0xFFFF5252);
         btnStart.setText("YAYINI BAŞLAT");
-        btnStart.setBackgroundColor(0xFF6200EE);
+        btnStart.setBackgroundColor(0xFFBB86FC);
 
-        Intent serviceIntent = new Intent(this, CastService.class);
-        stopService(serviceIntent);
+        stopService(new Intent(this, CastService.class));
     }
 
     private String getLocalIpAddress() {
         try {
             List<NetworkInterface> interfaces = Collections.list(NetworkInterface.getNetworkInterfaces());
             for (NetworkInterface intf : interfaces) {
-                String name = intf.getName().toLowerCase();
-                if (!intf.isUp() || intf.isLoopback() || intf.isVirtual()) continue;
-                if (!name.contains("wlan") && !name.contains("ap") && !name.contains("p2p") && !name.contains("eth")) continue;
-
-                List<InetAddress> addrs = Collections.list(intf.getInetAddresses());
-                for (InetAddress addr : addrs) {
-                    if (addr instanceof Inet4Address && !addr.isLoopbackAddress()) {
-                        return addr.getHostAddress();
-                    }
-                }
-            }
-            for (NetworkInterface intf : interfaces) {
+                if (!intf.isUp() || intf.isLoopback()) continue;
                 List<InetAddress> addrs = Collections.list(intf.getInetAddresses());
                 for (InetAddress addr : addrs) {
                     if (addr instanceof Inet4Address && !addr.isLoopbackAddress()) {
