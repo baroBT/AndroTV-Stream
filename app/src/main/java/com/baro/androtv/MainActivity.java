@@ -27,10 +27,10 @@ public class MainActivity extends AppCompatActivity {
     private TextView tvStatus;
     private boolean isStreaming = false;
     
-    // Ayarlar
     private int fps = 15, quality = 50;
     private boolean isGlobalMode = false;
-    private boolean isAudioEnabled = true;
+    private boolean isSystemAudioOn = true;
+    private boolean isMicOn = false;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -44,7 +44,6 @@ public class MainActivity extends AppCompatActivity {
         splashText.setBackgroundColor(0xFF121212);
         setContentView(splashText);
 
-        // İzinler
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             requestPermissions(new String[]{
                 Manifest.permission.POST_NOTIFICATIONS, 
@@ -82,7 +81,8 @@ public class MainActivity extends AppCompatActivity {
         SeekBar seekBarFps = findViewById(R.id.seekBarFps);
         SeekBar seekBarQuality = findViewById(R.id.seekBarQuality);
         RadioGroup radioGroupMode = findViewById(R.id.radioGroupMode);
-        Switch switchAudio = findViewById(R.id.switchAudio);
+        Switch switchSystemAudio = findViewById(R.id.switchSystemAudio);
+        Switch switchMic = findViewById(R.id.switchMic);
 
         String[] resolutions = {"Orijinal (Ağır)", "1080p", "720p (Önerilen)", "480p (Hızlı)"};
         ArrayAdapter<String> adapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, resolutions);
@@ -90,11 +90,10 @@ public class MainActivity extends AppCompatActivity {
         spinnerResolution.setSelection(2);
 
         String ip = getLocalIpAddress();
-        tvIpAddress.setText("Yerel Modda TV'de Açın:\nhttp://" + ip + ":8080");
+        tvIpAddress.setText("TV Tarayıcısında Açın:\nhttp://" + ip + ":8080");
 
         projectionManager = (MediaProjectionManager) getSystemService(Context.MEDIA_PROJECTION_SERVICE);
 
-        // Mod Seçimi
         radioGroupMode.setOnCheckedChangeListener((group, checkedId) -> {
             isGlobalMode = (checkedId == R.id.radioGlobal);
             if (isGlobalMode) {
@@ -104,11 +103,12 @@ public class MainActivity extends AppCompatActivity {
             }
         });
 
-        // Ses Seçimi
-        switchAudio.setChecked(isAudioEnabled);
-        switchAudio.setOnCheckedChangeListener((buttonView, isChecked) -> isAudioEnabled = isChecked);
+        switchSystemAudio.setChecked(isSystemAudioOn);
+        switchSystemAudio.setOnCheckedChangeListener((buttonView, isChecked) -> isSystemAudioOn = isChecked);
 
-        // FPS Ayarı
+        switchMic.setChecked(isMicOn);
+        switchMic.setOnCheckedChangeListener((buttonView, isChecked) -> isMicOn = isChecked);
+
         seekBarFps.setProgress(fps);
         tvFpsLabel.setText("Kare Hızı: " + fps + " FPS");
         seekBarFps.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
@@ -120,7 +120,6 @@ public class MainActivity extends AppCompatActivity {
             public void onStopTrackingTouch(SeekBar seekBar) {}
         });
 
-        // Kalite Ayarı
         seekBarQuality.setProgress(quality);
         tvQualityLabel.setText("Görüntü Kalitesi: %" + quality);
         seekBarQuality.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
@@ -155,7 +154,8 @@ public class MainActivity extends AppCompatActivity {
         serviceIntent.putExtra("fps", fps);
         serviceIntent.putExtra("quality", quality);
         serviceIntent.putExtra("isGlobalMode", isGlobalMode);
-        serviceIntent.putExtra("audioEnabled", isAudioEnabled);
+        serviceIntent.putExtra("systemAudio", isSystemAudioOn);
+        serviceIntent.putExtra("micAudio", isMicOn);
         
         Spinner spinnerResolution = findViewById(R.id.spinnerResolution);
         serviceIntent.putExtra("resIndex", spinnerResolution.getSelectedItemPosition());
