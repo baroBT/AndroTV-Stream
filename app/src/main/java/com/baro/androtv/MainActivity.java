@@ -28,7 +28,6 @@ public class MainActivity extends AppCompatActivity {
     private TextView tvStatus, tvIpAddress;
     private boolean isStreaming = false;
     
-    // Ayarlar
     private int fps = 15, quality = 50;
     private boolean isGlobalMode = false;
     private boolean isSystemAudioOn = true;
@@ -38,7 +37,6 @@ public class MainActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         
-        // 1. Baro-BT Studios Giriş Ekranı
         TextView splashText = new TextView(this);
         splashText.setText("Baro-BT Studios Pro");
         splashText.setTextColor(0xFFBB86FC);
@@ -47,7 +45,6 @@ public class MainActivity extends AppCompatActivity {
         splashText.setBackgroundColor(0xFF121212);
         setContentView(splashText);
 
-        // 2. İzinler
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             requestPermissions(new String[]{
                 Manifest.permission.POST_NOTIFICATIONS, 
@@ -57,7 +54,6 @@ public class MainActivity extends AppCompatActivity {
             requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 101);
         }
 
-        // 3. Ekran Kaydı Başlatıcı
         projectionLauncher = registerForActivityResult(
                 new ActivityResultContracts.StartActivityForResult(),
                 result -> {
@@ -70,7 +66,6 @@ public class MainActivity extends AppCompatActivity {
                 }
         );
 
-        // 4. 3 Saniye Sonra Ana Menüye Geç
         new Handler(Looper.getMainLooper()).postDelayed(() -> {
             setContentView(R.layout.activity_main);
             initUI();
@@ -91,19 +86,16 @@ public class MainActivity extends AppCompatActivity {
         Switch switchSystemAudio = findViewById(R.id.switchSystemAudio);
         Switch switchMic = findViewById(R.id.switchMic);
 
-        // Çözünürlük Seçenekleri
         String[] resolutions = {"Orijinal (Ağır)", "1080p", "720p (Önerilen)", "480p (Hızlı)"};
         ArrayAdapter<String> adapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, resolutions);
         spinnerResolution.setAdapter(adapter);
         spinnerResolution.setSelection(2);
 
-        // IP Adresi
         String ip = getLocalIpAddress();
         tvIpAddress.setText("Yerel Modda TV'de Açın:\nhttp://" + ip + ":8080");
 
         projectionManager = (MediaProjectionManager) getSystemService(Context.MEDIA_PROJECTION_SERVICE);
 
-        // Mod Seçimi (Yerel / Global)
         radioGroupMode.setOnCheckedChangeListener((group, checkedId) -> {
             isGlobalMode = (checkedId == R.id.radioGlobal);
             if (isGlobalMode) {
@@ -115,14 +107,12 @@ public class MainActivity extends AppCompatActivity {
             }
         });
 
-        // Ses Seçimleri
         switchSystemAudio.setChecked(isSystemAudioOn);
         switchSystemAudio.setOnCheckedChangeListener((buttonView, isChecked) -> isSystemAudioOn = isChecked);
 
         switchMic.setChecked(isMicOn);
         switchMic.setOnCheckedChangeListener((buttonView, isChecked) -> isMicOn = isChecked);
 
-        // FPS Ayarı
         seekBarFps.setProgress(fps);
         tvFpsLabel.setText("Kare Hızı: " + fps + " FPS");
         seekBarFps.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
@@ -134,7 +124,6 @@ public class MainActivity extends AppCompatActivity {
             public void onStopTrackingTouch(SeekBar seekBar) {}
         });
 
-        // Kalite Ayarı
         seekBarQuality.setProgress(quality);
         tvQualityLabel.setText("Görüntü Kalitesi: %" + quality);
         seekBarQuality.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
@@ -146,7 +135,6 @@ public class MainActivity extends AppCompatActivity {
             public void onStopTrackingTouch(SeekBar seekBar) {}
         });
 
-        // Başlat / Durdur Butonu
         btnStart.setOnClickListener(v -> {
             if (isStreaming) {
                 stopCastService();
@@ -176,7 +164,6 @@ public class MainActivity extends AppCompatActivity {
         Spinner spinnerResolution = findViewById(R.id.spinnerResolution);
         serviceIntent.putExtra("resIndex", spinnerResolution.getSelectedItemPosition());
 
-        // Eğer Global Mod seçiliyse Oda bilgilerini gönder
         if (isGlobalMode) {
             EditText editRoomName = findViewById(R.id.editRoomName);
             EditText editRoomPassword = findViewById(R.id.editRoomPassword);
